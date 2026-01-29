@@ -1,0 +1,49 @@
+import cv2
+import numpy as np
+
+CAM_INDEX = 0
+MIN_AREA = 1200
+
+cap = cv2.VideoCapture(CAM_INDEX)
+if not cap.isOpened():
+    raise RuntimeError("No se pudo abrir la cámara.")
+
+bg = cv2.createBackgroundSubtractorMOG2(history=300, varThreshold=25, detectShadows=True)
+kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+
+while True:
+    ok, frame = cap.read()
+    if not ok:
+        break
+
+    fg = bg.apply(frame)
+    fg = cv2.medianBlur(fg, 5)
+
+    # Quitar sombras (en MOG2 suelen ser 127)
+    _, fg = cv2.threshold(fg, 200, 255, cv2.THRESH_BINARY)
+
+    fg = cv2.morphologyEx(fg, cv2.MORPH_OPEN, kernel, iterations=1)
+    fg = cv2.morphologyEx(fg, cv2.MORPH_CLOSE, kernel, iterations=2)
+
+    cnts, _ = cv2.findContours(fg, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+    for c in cnts:
+        area = cv2.contourArea(c)
+        if area < MIN_AREA:
+            continue
+        x, y, w, h = cv2.boundingRect(c)
+        cx, cy = x + w // 2, y + h // 2
+
+        cv2.rectangle(frame, (x, y), (x+w, y+h), (0, 255, 255), 2)
+        cv2.circle(frame, (cx, cy), 4, (255, 255, 255), -1)
+        cv2.putText(frame, f"mov area={int(area)}", (x, y-8),
+                    cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 255, 255), 2)
+
+    cv2.imshow("Motion Detection", frame)
+    cv2.imshow("FG Mask", fg)
+
+    if cv2.waitKey(1) & 0xFF == 27:
+        break
+
+cap.release()
+cv2.destroyAllWindows()
